@@ -1,9 +1,0 @@
-.venv/
-__pycache__/
-data/raw/
-data/processed/
-outputs/
-models/*.pt
-models/*.onnx
-*.zip
-.ipynb_checkpoints/
