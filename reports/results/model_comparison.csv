@@ -1,0 +1,8 @@
+task,model,params,file_mb,test_acc,test_macro_f1,cpu_latency_ms
+fruit,mobilenet_v3_large,4.21M,16.23,0.9969,0.9969,27.1
+grade,resnet50,23.51M,89.99,0.9233,0.9326,85.3
+grade,efficientnet_b0,4.01M,15.57,0.8988,0.9065,41.5
+grade,mobilenet_v3_large,4.21M,16.23,0.8865,0.8974,27.6
+grade,mobilenet_v3_small,1.52M,5.92,0.8712,0.8824,11.8
+grade,simple_cnn,0.39M,1.5,0.773,0.7874,49.2
+joint,mobilenet_v3_large,4.22M,16.27,0.8804,0.8911,26.2
