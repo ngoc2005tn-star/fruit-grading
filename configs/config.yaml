@@ -29,3 +29,22 @@ train:
   class_weights: true    # bù mất cân bằng lớp
   early_stopping_patience: 5
   output_dir: outputs
+
+# Mô-đun ước lượng kích cỡ
+size:
+  aruco_dict: DICT_4X4_50
+  marker_mm: 50.0          # cạnh marker sau khi in, đo lại bằng thước và sửa nếu lệch
+  max_tilt: 0.08           # cạnh marker chênh >8% -> cảnh báo chụp nghiêng
+  measure:                 # đại lượng dùng để phân lớp
+    apple: width           # đường kính ngang
+    tomato: width
+    banana: length         # chiều dài
+    mango: length
+  # [ngưỡng Nhỏ < a ; a <= Vừa < b ; Lớn >= b] (mm) - GIÁ TRỊ TẠM, cập nhật sau khi đo thực tế (eval_size.py --fit)
+  thresholds_mm:
+    apple: [65, 75]
+    tomato: [55, 70]
+    banana: [150, 190]
+    mango: [110, 135]
+  # hệ số hiệu chỉnh tuyến tính: giá_trị = a * đo_thô + b (tạo bởi eval_size.py --fit)
+  correction: {}
