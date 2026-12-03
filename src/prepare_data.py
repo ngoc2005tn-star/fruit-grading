@@ -27,7 +27,8 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 # Từ khóa để đoán nhãn từ tên thư mục. Nếu bộ dữ liệu đặt tên khác, thêm từ khóa vào đây.
 FRUIT_KEYWORDS = {
-    "apple": ["apple", "tao"],
+    "jujube": ["jujube", "tao_ta", "tao_tau"],
+    "apple": ["apple"],
     "banana": ["banana", "chuoi"],
     "burmese_grape": ["burmese", "lotkon", "latkan"],
     "mango": ["mango", "xoai"],
@@ -102,7 +103,10 @@ def main():
         print("[!] Chưa cài imagehash -> chỉ loại ảnh trùng giống hệt (MD5). Nên: pip install imagehash")
 
     rows, removed = [], []
+    keep = set(cfg["fruits"])
     files = sorted(p for p in raw_dir.rglob("*") if p.suffix.lower() in IMG_EXT)
+    files = [p for p in files if guess_fruit(p.relative_to(raw_dir).as_posix()) in keep]
+    print(f"Chỉ dùng các loại quả: {sorted(keep)}")
     print(f"Tìm thấy {len(files)} file ảnh trong {raw_dir}")
 
     for p in files:

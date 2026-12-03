@@ -12,7 +12,7 @@ data:
   dedup_hash_threshold: 4
 
 # Tên lớp chuẩn hóa (dùng để nhận diện tên thư mục trong bộ dữ liệu)
-fruits: [apple, banana, burmese_grape, mango, papaya, tomato]
+fruits: [apple, banana, mango, tomato]
 grades: [grade1, grade2, grade3]
 
 train:
