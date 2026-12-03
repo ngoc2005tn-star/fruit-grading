@@ -1,0 +1,31 @@
+# Cấu hình chung cho toàn bộ dự án - sửa ở đây, không sửa trong code
+seed: 42
+
+data:
+  # Thư mục chứa ảnh AFruitDB gốc (đường dẫn trên máy bạn hoặc trên Kaggle)
+  raw_dir: data/raw/AFruitDB
+  processed_dir: data/processed
+  labels_csv: data/processed/labels.csv
+  image_size: 224
+  split: {train: 0.70, val: 0.15, test: 0.15}
+  # Ngưỡng khoảng cách perceptual hash để coi 2 ảnh là trùng (0 = giống hệt)
+  dedup_hash_threshold: 4
+
+# Tên lớp chuẩn hóa (dùng để nhận diện tên thư mục trong bộ dữ liệu)
+fruits: [apple, banana, burmese_grape, mango, papaya, tomato]
+grades: [grade1, grade2, grade3]
+
+train:
+  task: fruit            # fruit | grade | joint (18 lớp loại×cấp)
+  model: mobilenet_v3_large   # mobilenet_v3_small | mobilenet_v3_large | resnet50 | efficientnet_b0 | simple_cnn
+  batch_size: 32
+  num_workers: 2
+  epochs_head: 5         # giai đoạn 1: đóng băng backbone, chỉ học lớp phân loại
+  epochs_finetune: 20    # giai đoạn 2: mở băng và tinh chỉnh
+  lr_head: 0.001
+  lr_finetune: 0.0001
+  weight_decay: 0.0001
+  label_smoothing: 0.1
+  class_weights: true    # bù mất cân bằng lớp
+  early_stopping_patience: 5
+  output_dir: outputs

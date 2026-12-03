@@ -1,0 +1,13 @@
+torch
+torchvision
+numpy
+pandas
+scikit-learn
+matplotlib
+pillow
+pyyaml
+imagehash
+opencv-contrib-python
+fastapi
+uvicorn
+python-multipart
