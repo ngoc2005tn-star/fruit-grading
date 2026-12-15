@@ -13,6 +13,7 @@ Kết quả trong thư mục --out/<task>_<model>/:
   summary.json          - số tham số, kích thước file, thời gian suy luận CPU...
 """
 import argparse
+import io
 import json
 import os
 import random
@@ -61,16 +62,85 @@ class FruitDataset(Dataset):
         return self.tfm(img), self.labels[i]
 
 
-def build_transforms(size):
-    train_tfm = transforms.Compose([
-        transforms.RandomResizedCrop(size, scale=(0.7, 1.0)),
-        transforms.RandomHorizontalFlip(),
-        transforms.RandomVerticalFlip(),
-        transforms.RandomRotation(20),
-        transforms.ColorJitter(0.2, 0.2, 0.15, 0.03),
-        transforms.ToTensor(),
-        transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
-    ])
+class RandomJPEG:
+    """Nén JPEG chất lượng ngẫu nhiên - mô phỏng ảnh gửi qua Zalo/Messenger."""
+    def __init__(self, q=(50, 90), p=0.3):
+        self.q, self.p = q, p
+
+    def __call__(self, img):
+        if random.random() >= self.p:
+            return img
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=random.randint(*self.q))
+        buf.seek(0)
+        return Image.open(buf).convert("RGB")
+
+
+class RandomDownUp:
+    """Giảm độ phân giải rồi phóng lại - mô phỏng ảnh chụp từ xa / camera kém."""
+    def __init__(self, scale=(0.35, 0.7), p=0.2):
+        self.scale, self.p = scale, p
+
+    def __call__(self, img):
+        if random.random() >= self.p:
+            return img
+        w, h = img.size
+        s = random.uniform(*self.scale)
+        return img.resize((max(8, int(w * s)), max(8, int(h * s))), Image.BILINEAR).resize((w, h), Image.BILINEAR)
+
+
+class RandomWhiteBalance:
+    """Nhân mỗi kênh R, G, B với hệ số 0,9-1,1 - mô phỏng cân bằng trắng của các camera khác nhau."""
+    def __init__(self, r=0.1, p=0.3):
+        self.r, self.p = r, p
+
+    def __call__(self, img):
+        if random.random() >= self.p:
+            return img
+        a = np.asarray(img).astype(np.float32) * np.array([random.uniform(1 - self.r, 1 + self.r) for _ in range(3)])
+        return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+class AddGaussianNoise:
+    """Nhiễu Gaussian trên tensor - mô phỏng ảnh thiếu sáng."""
+    def __init__(self, std=(0.01, 0.05), p=0.2):
+        self.std, self.p = std, p
+
+    def __call__(self, t):
+        if random.random() >= self.p:
+            return t
+        return (t + torch.randn_like(t) * random.uniform(*self.std)).clamp(0, 1)
+
+
+# Các cấu hình tăng cường dữ liệu cho thí nghiệm loại trừ (ablation):
+#   A: cơ bản (vòng 1)  B: + hình học mạnh  C: + mô phỏng ảnh điện thoại  D: C + MixUp (xử lý trong vòng lặp)
+AUG_CHOICES = ["A", "B", "C", "D"]
+
+
+def build_transforms(size, aug="A"):
+    if aug == "A":
+        pre = [transforms.RandomResizedCrop(size, scale=(0.7, 1.0)),
+               transforms.RandomHorizontalFlip(), transforms.RandomVerticalFlip(),
+               transforms.RandomRotation(20),
+               transforms.ColorJitter(0.2, 0.2, 0.15, 0.03)]
+        post = []
+    else:
+        # Hình học mạnh: quả không có chiều cố định nên xoay tự do; màu chỉ chỉnh nhẹ (hue rất nhỏ)
+        # vì màu sắc/độ chín quyết định cấp chất lượng.
+        pre = [transforms.RandomResizedCrop(size, scale=(0.6, 1.0)),
+               transforms.RandomHorizontalFlip(), transforms.RandomVerticalFlip(),
+               transforms.RandomRotation(180),
+               transforms.RandomApply([transforms.RandomAffine(0, translate=(0.1, 0.1), scale=(0.85, 1.15))], p=0.5),
+               transforms.RandomPerspective(0.2, p=0.3),
+               transforms.ColorJitter(0.25, 0.25, 0.1, 0.02)]
+        post = []
+        if aug in ("C", "D"):
+            pre += [RandomWhiteBalance(), RandomDownUp(),
+                    transforms.RandomApply([transforms.GaussianBlur(5, (0.1, 2.0))], p=0.2),
+                    RandomJPEG()]
+            post = [AddGaussianNoise()]
+    train_tfm = transforms.Compose(pre + [transforms.ToTensor()] + post +
+                                   [transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)])
     eval_tfm = transforms.Compose([
         transforms.Resize((size, size)),
         transforms.ToTensor(),
@@ -126,21 +196,41 @@ def set_backbone_trainable(model, head_params, trainable):
 
 
 # ---------------------------------------------------------------- huấn luyện / đánh giá
-def run_epoch(model, loader, device, criterion, optimizer=None):
+def run_epoch(model, loader, device, criterion, optimizer=None, mixup_alpha=0.0):
     train = optimizer is not None
     model.train(train)
     total_loss, ys, ps = 0.0, [], []
     with torch.set_grad_enabled(train):
         for x, y in loader:
             x, y = x.to(device), y.to(device)
-            out = model(x)
-            loss = criterion(out, y)
+            if train and mixup_alpha > 0:
+                # MixUp: trộn tuyến tính 2 ảnh và 2 nhãn
+                lam = float(np.random.beta(mixup_alpha, mixup_alpha))
+                idx = torch.randperm(x.size(0), device=device)
+                out = model(lam * x + (1 - lam) * x[idx])
+                loss = lam * criterion(out, y) + (1 - lam) * criterion(out, y[idx])
+            else:
+                out = model(x)
+                loss = criterion(out, y)
             if train:
                 optimizer.zero_grad(); loss.backward(); optimizer.step()
             total_loss += loss.item() * x.size(0)
             ys += y.tolist(); ps += out.argmax(1).tolist()
     n = len(loader.dataset)
     return total_loss / n, accuracy_score(ys, ps), f1_score(ys, ps, average="macro"), ys, ps
+
+
+@torch.no_grad()
+def evaluate_tta(model, loader, device):
+    """Test-Time Augmentation: trung bình xác suất trên ảnh gốc + 4 bản lật/xoay."""
+    model.eval()
+    ys, ps = [], []
+    for x, y in loader:
+        x = x.to(device)
+        views = [x, torch.flip(x, [3]), torch.flip(x, [2]), torch.rot90(x, 1, [2, 3]), torch.rot90(x, 3, [2, 3])]
+        prob = torch.stack([torch.softmax(model(v), 1) for v in views]).mean(0)
+        ys += y.tolist(); ps += prob.argmax(1).cpu().tolist()
+    return accuracy_score(ys, ps), f1_score(ys, ps, average="macro"), ys, ps
 
 
 def save_confusion_matrix(ys, ps, classes, path):
@@ -182,6 +272,12 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--epochs_head", type=int, default=None)
     ap.add_argument("--epochs_finetune", type=int, default=None)
+    ap.add_argument("--aug", default="A", choices=AUG_CHOICES, help="cấu hình tăng cường dữ liệu A/B/C/D")
+    ap.add_argument("--mixup_alpha", type=float, default=0.2, help="dùng khi --aug D")
+    ap.add_argument("--image_size", type=int, default=None, help="ghi đè data.image_size (vd 320)")
+    ap.add_argument("--seed", type=int, default=None, help="ghi đè seed (để lặp thí nghiệm)")
+    ap.add_argument("--lr_finetune", type=float, default=None)
+    ap.add_argument("--tag", default="", help="hậu tố thêm vào tên thư mục kết quả")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
@@ -192,19 +288,29 @@ def main():
     labels_csv = args.labels or cfg["data"]["labels_csv"]
     e_head = args.epochs_head if args.epochs_head is not None else tc["epochs_head"]
     e_ft = args.epochs_finetune if args.epochs_finetune is not None else tc["epochs_finetune"]
-    size = cfg["data"]["image_size"]
-    out_dir = Path(args.out or tc["output_dir"]) / f"{task}_{model_name}"
+    size = args.image_size or cfg["data"]["image_size"]
+    seed = cfg["seed"] if args.seed is None else args.seed
+    if args.lr_finetune is not None:
+        tc["lr_finetune"] = args.lr_finetune
+    mixup = args.mixup_alpha if args.aug == "D" else 0.0
+    # Tên thư mục giữ như vòng 1 khi dùng mặc định; thêm hậu tố khi đổi cấu hình
+    suffix = ""
+    if args.aug != "A" or args.image_size or args.seed is not None or args.lr_finetune is not None:
+        suffix = f"_aug{args.aug}_s{size}_seed{seed}"
+        if args.lr_finetune is not None:
+            suffix += f"_lr{args.lr_finetune:g}"
+    out_dir = Path(args.out or tc["output_dir"]) / f"{task}_{model_name}{suffix}{args.tag}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    set_seed(cfg["seed"])
+    set_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Thiết bị: {device} | task={task} | model={model_name}")
+    print(f"Thiết bị: {device} | task={task} | model={model_name} | aug={args.aug} | size={size} | seed={seed}")
 
     df = pd.read_csv(labels_csv)
     df["label"] = make_label_column(df, task)
     classes = sorted(df["label"].unique())
     c2i = {c: i for i, c in enumerate(classes)}
-    train_tfm, eval_tfm = build_transforms(size)
+    train_tfm, eval_tfm = build_transforms(size, args.aug)
     dl = lambda split, tfm, shuffle: DataLoader(
         FruitDataset(df[df.split == split], raw_dir, c2i, tfm), batch_size=tc["batch_size"],
         shuffle=shuffle, num_workers=tc["num_workers"], pin_memory=(device == "cuda"))
@@ -236,7 +342,7 @@ def main():
         for _ in range(n_epochs):
             epoch_no += 1
             t0 = time.time()
-            tr_loss, tr_acc, tr_f1, _, _ = run_epoch(model, train_dl, device, criterion, opt)
+            tr_loss, tr_acc, tr_f1, _, _ = run_epoch(model, train_dl, device, criterion, opt, mixup)
             va_loss, va_acc, va_f1, _, _ = run_epoch(model, val_dl, device, criterion)
             sched.step()
             history.append(dict(epoch=epoch_no, phase=phase, train_loss=tr_loss, train_acc=tr_acc, train_f1=tr_f1,
@@ -245,7 +351,7 @@ def main():
                   f"val loss {va_loss:.3f} acc {va_acc:.3f} F1 {va_f1:.3f} | {time.time() - t0:.0f}s")
             if va_f1 > best_f1:
                 best_f1, bad_epochs = va_f1, 0
-                torch.save({"model": model_name, "task": task, "classes": classes, "image_size": size,
+                torch.save({"model": model_name, "task": task, "classes": classes, "image_size": size, "aug": args.aug,
                             "state_dict": model.state_dict()}, out_dir / "best.pt")
             else:
                 bad_epochs += 1
@@ -261,11 +367,15 @@ def main():
     print("\n=== TEST ===\n" + report)
     (out_dir / "test_report.txt").write_text(report, encoding="utf-8")
     save_confusion_matrix(ys, ps, classes, out_dir / "confusion_matrix.png")
+    tta_acc, tta_f1, _, _ = evaluate_tta(model, test_dl, device)
+    print(f"TTA (5 góc nhìn): acc {tta_acc:.4f} | macro-F1 {tta_f1:.4f}")
 
-    summary = dict(task=task, model=model_name, n_classes=len(classes), classes=classes,
+    summary = dict(task=task, model=model_name, aug=args.aug, image_size=size, seed=seed,
+                   lr_finetune=tc["lr_finetune"], n_classes=len(classes), classes=classes,
                    params=sum(p.numel() for p in model.parameters()),
                    file_mb=round(os.path.getsize(out_dir / "best.pt") / 2**20, 2),
-                   best_val_f1=best_f1, test_acc=te_acc, test_macro_f1=te_f1,
+                   epochs_run=len(history), best_val_f1=best_f1, test_acc=te_acc, test_macro_f1=te_f1,
+                   test_acc_tta=tta_acc, test_macro_f1_tta=tta_f1,
                    cpu_latency_ms=round(cpu_latency_ms(model, size), 1))
     json.dump(summary, open(out_dir / "summary.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
