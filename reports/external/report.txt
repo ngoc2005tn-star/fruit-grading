@@ -1,0 +1,13 @@
+Ảnh ngoài tập huấn luyện: data/external/Fruit_Dataset
+Số ảnh: 327 | Accuracy: 0.8807 | TTA: True | Thời gian CPU trung bình: 150.2 ms/ảnh (gồm đọc ảnh)
+
+              precision    recall  f1-score   support
+
+       apple     0.7111    0.5517    0.6214        58
+      banana     0.9701    1.0000    0.9848        65
+       mango     0.8991    0.9899    0.9423        99
+      tomato     0.8774    0.8857    0.8815       105
+
+    accuracy                         0.8807       327
+   macro avg     0.8644    0.8568    0.8575       327
+weighted avg     0.8729    0.8807    0.8743       327

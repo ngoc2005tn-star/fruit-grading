@@ -1,0 +1,4 @@
+﻿fruit,source,original_file,reason,matches
+Mango,Alphonso Mangoes / AgML,AW018_2.jpg,ảnh gần trùng (dHash và sai khác pixel thu nhỏ),Mango/mango_035.jpg
+Banana,Banana ripening day0–day7,banana_ripening_dataset_day0_to_day7/Banana_ID_048/Day_0.jpg,pixel RGB trùng,Banana/banana_021.jpg
+Banana,Banana ripening day0–day7,banana_ripening_dataset_day0_to_day7/Banana_ID_048/Day_1.jpg,pixel RGB trùng,Banana/banana_027.jpg
