@@ -25,9 +25,9 @@ import pandas as pd
 import torch
 import torch.nn as nn
 import yaml
-from PIL import Image
+from PIL import Image, ImageFilter
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import ConcatDataset, DataLoader, Dataset
 from torchvision import models, transforms
 
 IMAGENET_MEAN, IMAGENET_STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
@@ -60,6 +60,58 @@ class FruitDataset(Dataset):
     def __getitem__(self, i):
         img = Image.open(self.paths[i]).convert("RGB")
         return self.tfm(img), self.labels[i]
+
+
+class CutoutDataset(FruitDataset):
+    """Cấu hình E: tách quả khỏi nền (mặt nạ do make_masks.py tạo) rồi cắt sát và thay nền, để mô hình học
+    quả thay vì học nền/cỡ khung của bộ dữ liệu. Ảnh không có mặt nạ thì dùng ảnh gốc.
+    mode: "random" (huấn luyện: trộn ảnh gốc, cắt sát, thay nền) | "white" (kiểm định: cắt sát, nền trắng)."""
+    def __init__(self, df, root, class_to_idx, tfm, mask_dir, mode="random"):
+        super().__init__(df, root, class_to_idx, tfm)
+        self.masks = [os.path.join(mask_dir, os.path.splitext(p)[0] + ".png") for p in df["path"]]
+        self.mode = mode
+
+    def __getitem__(self, i):
+        img, rand = Image.open(self.paths[i]).convert("RGB"), self.mode == "random"
+        if not os.path.exists(self.masks[i]) or (rand and random.random() < 0.35):
+            return self.tfm(rotate_fill(img) if rand else img), self.labels[i]
+        a, m = np.asarray(img), Image.open(self.masks[i]).convert("L")
+        x0, y0, x1, y1 = m.getbbox()
+        if not rand or random.random() < 0.75:
+            if rand:    # bào bớt hoặc nới nhẹ mép để mô hình không bám vào viền cắt
+                m = m.filter(random.choice([ImageFilter.MinFilter(3), ImageFilter.MaxFilter(3), ImageFilter.GaussianBlur(1)]))
+            w = np.asarray(m, np.float32)[..., None] / 255
+            bg = random_background(a.shape) if rand else np.full(a.shape, 255, np.float32)
+            a = (a * w + bg * (1 - w)).astype(np.uint8)
+        k = random.uniform(0.0, 0.45) if rand else 0.03
+        mx, my = int((x1 - x0) * k), int((y1 - y0) * k)
+        img = Image.fromarray(a[max(0, y0 - my):y1 + my, max(0, x0 - mx):x1 + mx])
+        side = max(img.size)
+        sq = Image.new("RGB", (side, side), border_color(img))
+        sq.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+        return self.tfm(rotate_fill(sq) if rand else sq), self.labels[i]
+
+
+def border_color(img):
+    a = np.asarray(img)
+    return tuple(int(v) for v in np.median(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]), axis=0))
+
+
+def rotate_fill(img):
+    """Xoay tự do, góc trống tô bằng màu nền (tránh góc đen giả)."""
+    return img.rotate(random.uniform(0, 360), Image.BILINEAR, fillcolor=border_color(img))
+
+
+def random_background(shape):
+    """Nền trắng (40%), xám/be gần trung tính (40%) hoặc màu bất kỳ (20%), có chuyển sắc nhẹ."""
+    h, w, _ = shape
+    u = random.random()
+    if u < 0.4:
+        return np.full(shape, random.choice([255, 255, 250, 240]), np.float32)
+    c = np.random.uniform(40, 245) + np.random.uniform(-18, 18, 3) if u < 0.8 else np.random.uniform(0, 255, 3)
+    ramp = np.linspace(-1, 1, w)[None, :, None] * random.uniform(-25, 25) + \
+        np.linspace(-1, 1, h)[:, None, None] * random.uniform(-25, 25)
+    return np.clip(c + ramp + np.random.normal(0, random.uniform(0, 8), (h, w, 1)), 0, 255).astype(np.float32)
 
 
 class RandomJPEG:
@@ -114,7 +166,8 @@ class AddGaussianNoise:
 
 # Các cấu hình tăng cường dữ liệu cho thí nghiệm loại trừ (ablation):
 #   A: cơ bản (vòng 1)  B: + hình học mạnh  C: + mô phỏng ảnh điện thoại  D: C + MixUp (xử lý trong vòng lặp)
-AUG_CHOICES = ["A", "B", "C", "D"]
+#   E: C + cắt sát và thay nền (CutoutDataset, cần mặt nạ từ make_masks.py) - dành cho nhận diện loại quả
+AUG_CHOICES = ["A", "B", "C", "D", "E"]
 
 
 def build_transforms(size, aug="A"):
@@ -133,8 +186,12 @@ def build_transforms(size, aug="A"):
                transforms.RandomApply([transforms.RandomAffine(0, translate=(0.1, 0.1), scale=(0.85, 1.15))], p=0.5),
                transforms.RandomPerspective(0.2, p=0.3),
                transforms.ColorJitter(0.25, 0.25, 0.1, 0.02)]
+        if aug == "E":    # đã xoay ở CutoutDataset; đổi sáng/màu mạnh hơn vì loại quả không phụ thuộc độ chín
+            pre = [transforms.RandomResizedCrop(size, scale=(0.65, 1.0), ratio=(0.85, 1.18)),
+                   transforms.RandomHorizontalFlip(),
+                   transforms.ColorJitter(0.45, 0.35, 0.35, 0.03)]
         post = []
-        if aug in ("C", "D"):
+        if aug in ("C", "D", "E"):
             pre += [RandomWhiteBalance(), RandomDownUp(),
                     transforms.RandomApply([transforms.GaussianBlur(5, (0.1, 2.0))], p=0.2),
                     RandomJPEG()]
@@ -272,7 +329,8 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--epochs_head", type=int, default=None)
     ap.add_argument("--epochs_finetune", type=int, default=None)
-    ap.add_argument("--aug", default="A", choices=AUG_CHOICES, help="cấu hình tăng cường dữ liệu A/B/C/D")
+    ap.add_argument("--aug", default="A", choices=AUG_CHOICES, help="cấu hình tăng cường dữ liệu A/B/C/D/E")
+    ap.add_argument("--masks", default="data/processed/masks", help="thư mục mặt nạ quả, dùng khi --aug E")
     ap.add_argument("--mixup_alpha", type=float, default=0.2, help="dùng khi --aug D")
     ap.add_argument("--image_size", type=int, default=None, help="ghi đè data.image_size (vd 320)")
     ap.add_argument("--seed", type=int, default=None, help="ghi đè seed (để lặp thí nghiệm)")
@@ -315,6 +373,15 @@ def main():
         FruitDataset(df[df.split == split], raw_dir, c2i, tfm), batch_size=tc["batch_size"],
         shuffle=shuffle, num_workers=tc["num_workers"], pin_memory=(device == "cuda"))
     train_dl, val_dl, test_dl = dl("train", train_tfm, True), dl("val", eval_tfm, False), dl("test", eval_tfm, False)
+    if args.aug == "E":
+        if not os.path.isdir(args.masks):
+            raise SystemExit(f"Không thấy {args.masks}. Chạy src/make_masks.py trước.")
+        kw = dict(batch_size=tc["batch_size"], num_workers=tc["num_workers"], pin_memory=(device == "cuda"))
+        va = df[df.split == "val"]
+        train_dl = DataLoader(CutoutDataset(df[df.split == "train"], raw_dir, c2i, train_tfm, args.masks), shuffle=True, **kw)
+        # kiểm định trên cả ảnh gốc lẫn ảnh cắt sát nền trắng
+        val_dl = DataLoader(ConcatDataset([FruitDataset(va, raw_dir, c2i, eval_tfm),
+                                           CutoutDataset(va, raw_dir, c2i, eval_tfm, args.masks, "white")]), **kw)
     print(f"Số lớp: {len(classes)} | train={len(train_dl.dataset)} val={len(val_dl.dataset)} test={len(test_dl.dataset)}")
 
     weight = None
@@ -326,7 +393,7 @@ def main():
     model, head_params = build_model(model_name, len(classes))
     model.to(device)
 
-    history, best_f1, bad_epochs = [], -1.0, 0
+    history, best_f1, best_score, bad_epochs = [], -1.0, -float("inf"), 0
     from_scratch = model_name == "simple_cnn"
     phases = [("finetune", e_head + e_ft, tc["lr_head"])] if from_scratch else \
              [("head", e_head, tc["lr_head"]), ("finetune", e_ft, tc["lr_finetune"])]
@@ -349,8 +416,10 @@ def main():
                                 val_loss=va_loss, val_acc=va_acc, val_f1=va_f1, sec=time.time() - t0))
             print(f"[{phase}] epoch {epoch_no:02d} | train loss {tr_loss:.3f} acc {tr_acc:.3f} | "
                   f"val loss {va_loss:.3f} acc {va_acc:.3f} F1 {va_f1:.3f} | {time.time() - t0:.0f}s")
-            if va_f1 > best_f1:
-                best_f1, bad_epochs = va_f1, 0
+            # E: F1 trên val dễ bão hòa ở 1,0 nên dùng thêm val loss để phân định
+            score = va_f1 - 0.05 * va_loss if args.aug == "E" else va_f1
+            if score > best_score:
+                best_score, best_f1, bad_epochs = score, va_f1, 0
                 torch.save({"model": model_name, "task": task, "classes": classes, "image_size": size, "aug": args.aug,
                             "state_dict": model.state_dict()}, out_dir / "best.pt")
             else:
