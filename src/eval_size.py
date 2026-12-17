@@ -35,9 +35,12 @@ ap.add_argument("--config", default="configs/config.yaml")
 ap.add_argument("--out", default="reports/size")
 ap.add_argument("--fit", action="store_true")
 ap.add_argument("--seed", type=int, default=42)
+ap.add_argument("--reference", default=None, choices=["card", "aruco", "auto"], help="vật chuẩn (mặc định theo config: card)")
 args = ap.parse_args()
 
 cfg = load_size_cfg(args.config)
+if args.reference:
+    cfg["reference"] = args.reference
 cfg_raw = dict(cfg, correction={})          # đo thô, chưa hiệu chỉnh
 out = Path(args.out); (out / "debug").mkdir(parents=True, exist_ok=True)
 df = pd.read_csv(args.csv)

@@ -32,9 +32,11 @@ train:
 
 # Mô-đun ước lượng kích cỡ
 size:
+  reference: card          # vật chuẩn mặc định theo đề cương: card (thẻ ngân hàng) | aruco | auto
+  card_mm: [85.6, 53.98]   # thẻ chuẩn ISO ID-1 (thẻ ngân hàng, thẻ sinh viên cùng cỡ)
   aruco_dict: DICT_4X4_50
   marker_mm: 50.0          # cạnh marker sau khi in, đo lại bằng thước và sửa nếu lệch
-  max_tilt: 0.08           # cạnh marker chênh >8% -> cảnh báo chụp nghiêng
+  max_tilt: 0.08           # tỉ lệ cạnh vật chuẩn lệch >8% -> cảnh báo chụp nghiêng
   measure:                 # đại lượng dùng để phân lớp
     apple: width           # đường kính ngang
     tomato: width
@@ -48,3 +50,36 @@ size:
     mango: [110, 135]
   # hệ số hiệu chỉnh tuyến tính: giá_trị = a * đo_thô + b (tạo bởi eval_size.py --fit)
   correction: {}
+
+# Ứng dụng web FruitGrade AI
+app:
+  fruit_model: models/fruit_model.pt
+  grade_model: models/grade_model.pt
+  # tên thư mục kết quả huấn luyện tương ứng (trong outputs/) - để trang "Đánh giá mô hình" đọc số liệu thực nghiệm
+  fruit_run: fruit_mobilenet_v3_large_augE_s224_seed1
+  grade_run: grade_mobilenet_v3_large_augD_s320_seed1
+  outputs_dir: outputs
+  labels_csv: data/processed/images/labels.csv
+  min_confidence: 0.6        # dưới ngưỡng này -> "Chưa đủ dữ liệu" để phân cấp (xem phân tích ảnh ngoài)
+  max_upload_mb: 10
+
+# Thông tin đồ án hiển thị ở chân trang (lấy từ đề cương)
+project:
+  title: "Xây dựng hệ thống phân loại trái cây ứng dụng một số kỹ thuật học sâu phục vụ bài toán phân cấp giá trị thương mại"
+  student: "Hoàng Bảo Ngọc"
+  student_id: "DTC235160033"
+  class_name: "KHMT K22A"
+  supervisor: "TS. Nguyễn Đức Bình"
+
+# Phân cấp thương mại A/B/C: rules[cấp chất lượng do mô hình đánh giá][lớp kích cỡ] -> cấp thương mại
+# (tiêu chí đề xuất minh họa của đồ án - chưa phải quy chuẩn thương mại chính thức)
+grading:
+  labels:
+    A: {name: "Cao cấp", description: "Ngoại quan tốt, kích cỡ đạt chuẩn"}
+    B: {name: "Tiêu chuẩn", description: "Ngoại quan khá hoặc kích cỡ nhỏ"}
+    C: {name: "Giá trị thấp", description: "Ngoại quan kém, nhiều khuyết điểm quan sát được"}
+  rules:
+    grade1: {large: A, medium: A, small: B}
+    grade2: {large: B, medium: B, small: C}
+    grade3: {large: C, medium: C, small: C}
+  no_size: {grade1: A, grade2: B, grade3: C}   # khi chưa hiệu chuẩn kích thước

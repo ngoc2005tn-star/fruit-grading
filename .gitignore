@@ -7,3 +7,6 @@ models/*.pt
 models/*.onnx
 *.zip
 .ipynb_checkpoints/
+data/history.jsonl
+configs/prices.json
+data/history/
