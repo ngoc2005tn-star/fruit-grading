@@ -10,3 +10,5 @@ models/*.onnx
 data/history.jsonl
 configs/prices.json
 data/history/
+data/extra_raw/
+*.pt

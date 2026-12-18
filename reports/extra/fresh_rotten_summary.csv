@@ -1,0 +1,5 @@
+source,fruit,grade,found,kept
+fresh_rotten,apple,grade1,3215,400
+fresh_rotten,apple,grade3,4236,400
+fresh_rotten,banana,grade1,3360,400
+fresh_rotten,banana,grade3,3832,400
