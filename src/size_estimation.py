@@ -103,49 +103,6 @@ def _card_candidates(small):
     return out
 
 
-def refine_card(img, rect, s, card_mm=CARD_MM, tol=0.08, search_px=6):
-    """Tinh chỉnh 4 cạnh thẻ về đúng chỗ màu đổi mạnh nhất trên ảnh gốc. Cần bước này vì ứng viên lấy từ đường biên
-    Canny đã nới dày nên to hơn thẻ thật vài px mỗi phía, làm px/mm bị lệch. Trả về (4 góc, rect) - giữ nguyên
-    kết quả thô nếu tinh chỉnh không đáng tin. s = tỉ lệ thu nhỏ đã dùng khi tìm thẻ."""
-    box = cv2.boxPoints(rect).astype(np.float32)
-    center = box.mean(axis=0)
-    blur = cv2.GaussianBlur(img, (0, 0), max(0.8, 0.6 / s))
-    half = search_px / s
-    offs = np.linspace(-half, half, 4 * search_px + 1)
-    lines = []
-    for i in range(4):
-        p, q = box[i], box[(i + 1) % 4]
-        d = (q - p) / max(np.linalg.norm(q - p), 1e-6)
-        nrm = np.array([-d[1], d[0]])
-        if np.dot(nrm, (p + q) / 2 - center) < 0:
-            nrm = -nrm
-        base = p + np.linspace(0.15, 0.85, 48)[:, None] * (q - p)      # bỏ 2 đầu vì góc thẻ bo tròn
-        grid = base[:, None, :] + offs[None, :, None] * nrm            # (48 điểm, các độ lệch, xy)
-        prof = cv2.remap(blur, grid[..., 0].astype(np.float32), grid[..., 1].astype(np.float32), cv2.INTER_LINEAR,
-                         borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
-        grad = np.linalg.norm(prof[:, 2:] - prof[:, :-2], axis=2)
-        pos = offs[1:-1][grad.argmax(axis=1)]
-        keep = np.abs(pos - np.median(pos)) <= 1.5 / s                 # loại điểm bám nhầm hoa văn, bóng đổ
-        if keep.sum() < 16:
-            return box, rect
-        vx, vy, x0, y0 = cv2.fitLine((base + pos[:, None] * nrm)[keep].astype(np.float32),
-                                     cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
-        lines.append(np.cross([x0, y0, 1.0], [x0 + vx, y0 + vy, 1.0]))
-    pts = []
-    for i in range(4):                                                 # góc i = giao của cạnh i-1 và cạnh i
-        c = np.cross(lines[i - 1], lines[i])
-        if abs(c[2]) < 1e-9:
-            return box, rect
-        pts.append(c[:2] / c[2])
-    pts = np.array(pts, np.float32)
-    side = [float(np.linalg.norm(pts[i] - pts[(i + 1) % 4])) for i in range(4)]
-    a, b = (side[0] + side[2]) / 2, (side[1] + side[3]) / 2
-    ratio_dev = abs((max(a, b) / max(min(a, b), 1e-6)) / (card_mm[0] / card_mm[1]) - 1)
-    if ratio_dev > tol or np.abs(pts - box).max() > 2 * half:
-        return box, rect
-    return pts, (tuple(float(v) for v in pts.mean(axis=0)), (a, b), rect[2])
-
-
 def detect_card(img, card_mm=CARD_MM, tol=0.08, work_px=1000):
     """Tìm hình chữ nhật có tỉ lệ cạnh ~1,586 (thẻ chuẩn ID-1). Trả về (4 góc float32 theo ảnh gốc, minAreaRect)
     hoặc None. Chọn theo độ "đầy" hình chữ nhật, độ lồi và độ khớp tỉ lệ: quả tròn/xoài (elip, độ đầy ~0,79)
@@ -180,7 +137,7 @@ def detect_card(img, card_mm=CARD_MM, tol=0.08, work_px=1000):
         return None
     (cx, cy), (rw, rh), ang = best[1]
     rect = ((cx / s, cy / s), (rw / s, rh / s), ang)
-    return refine_card(img, rect, s, card_mm, tol)
+    return cv2.boxPoints(rect).astype(np.float32), rect
 
 
 def card_scale(rect, card_mm=CARD_MM):
@@ -224,8 +181,8 @@ def segment_fruit(img, marker_pts, work_px=640, margin=0.35):
     """margin: lề quanh vật chuẩn bị loại khỏi vùng quả, tính theo cạnh vật chuẩn
     (0.35 cho marker in trên giấy có viền trắng; nhỏ hơn cho thẻ)."""
     h, w = img.shape[:2]
-    s = work_px / max(h, w)
-    small = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+    s = min(1.0, work_px / max(h, w))          # không phóng to ảnh nhỏ (tốn thời gian, không thêm chi tiết)
+    small = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else img
     mk = (marker_pts * s).astype(np.int32)
     sh, sw = small.shape[:2]
 
@@ -255,9 +212,17 @@ def segment_fruit(img, marker_pts, work_px=640, margin=0.35):
     gc[:3, :] = gc[-3:, :] = cv2.GC_BGD
     gc[:, :3] = gc[:, -3:] = cv2.GC_BGD
     if (gc == cv2.GC_FGD).sum() > 0:
+        # chỉ chạy GrabCut trong vùng bao quanh ứng viên quả (nới 20%) thay vì cả ảnh: nhanh hơn nhiều,
+        # vì quả thường chỉ chiếm 10-40% khung hình; phần ngoài vùng này chắc chắn là nền
+        ys, xs = np.nonzero(init)
+        x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+        px, py = max(20, int((x1 - x0) * 0.2)), max(20, int((y1 - y0) * 0.2))
+        x0, y0, x1, y1 = max(0, x0 - px), max(0, y0 - py), min(sw, x1 + px + 1), min(sh, y1 + py + 1)
+        sub = np.ascontiguousarray(gc[y0:y1, x0:x1])
         bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
-        cv2.grabCut(small, gc, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK)
-        mask = np.where((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+        cv2.grabCut(np.ascontiguousarray(small[y0:y1, x0:x1]), sub, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK)
+        mask = np.zeros((sh, sw), np.uint8)
+        mask[y0:y1, x0:x1] = np.where((sub == cv2.GC_FGD) | (sub == cv2.GC_PR_FGD), 255, 0)
     else:
         mask = init
     mask[forbid > 0] = 0

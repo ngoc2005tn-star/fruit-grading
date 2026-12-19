@@ -15,7 +15,6 @@ import copy
 import csv
 import io
 import json
-import math
 import random
 import threading
 import time
@@ -185,24 +184,6 @@ def read_run(outputs, run):
     return out
 
 
-def check_profile(profile):
-    """Kiểm tra grading_profile người dùng gửi lên; ValueError -> HTTP 400 thay vì lỗi 500 khi đang phân tích."""
-    def number(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-    if not isinstance(profile, dict):
-        raise ValueError("grading_profile phải là một đối tượng JSON.")
-    if "min_confidence" in profile and not (number(profile["min_confidence"]) and 0 <= profile["min_confidence"] <= 1):
-        raise ValueError("min_confidence phải là số từ 0 đến 1.")
-    th = profile.get("thresholds_mm")
-    if th is not None:
-        if not isinstance(th, dict):
-            raise ValueError("thresholds_mm phải là một đối tượng JSON.")
-        for f, v in th.items():
-            if not (isinstance(v, list) and len(v) == 2 and all(number(x) for x in v) and 0 < v[0] < v[1]):
-                raise ValueError(f"Ngưỡng kích cỡ của {f} phải là [nhỏ, lớn] với 0 < nhỏ < lớn.")
-    return profile
-
-
 def build_router(grader, cfg):
     r = APIRouter(prefix="/api/v1")
     hist = History()
@@ -284,8 +265,16 @@ def build_router(grader, cfg):
     # ------------------------------------------------------------ phân tích
     def analyze_sync(data, marker_mm, profile, ref_type=None):
         t0 = time.perf_counter()
+        tm = {}
+
+        def lap(name, _t=[t0]):
+            now = time.perf_counter()
+            tm[name] = round((now - _t[0]) * 1000, 1)
+            _t[0] = now
+
         pil, bgr = decode(data)
         H, W = bgr.shape[:2]
+        lap("decode")
         scfg = copy.deepcopy(cfg["size"])
         if marker_mm:
             scfg["marker_mm"] = float(marker_mm)
@@ -300,9 +289,11 @@ def build_router(grader, cfg):
         if ref_type == "auto":
             ref_type = "card"
         ref = find_reference(bgr, scfg, "auto" if ref_type == "card" else ref_type) if ref_type != "none" else None
+        lap("reference")
         marker = ref["pts"] if ref is not None else None
         margin = 0.35 if ref is not None and ref["kind"] == "aruco" else 0.06
         mask, cnt = segment_fruit(bgr, marker if marker is not None else NO_MARKER, margin=margin)
+        lap("segment")
         box = bbox_of(mask) if mask is not None else None
         if box and not (0.01 <= (mask > 0).mean() <= 0.85):
             box, mask, cnt = None, None, None
@@ -310,6 +301,7 @@ def build_router(grader, cfg):
         crop = crop_box(pil, box) if box else pil
         with infer_lock:
             fp, gp = grader.classify(crop)
+        lap("classify")
         fruit = max(fp, key=fp.get)
         qgrade = max(gp, key=gp.get)
         conf = float(fp[fruit])
@@ -360,16 +352,19 @@ def build_router(grader, cfg):
             warnings.append("Độ tin cậy nhận diện thấp – chưa đủ dữ liệu để phân cấp. Hãy chụp lại rõ hơn, một quả, đủ sáng.")
 
         rid = new_id()
+        appear = appearance(bgr, mask, cnt) if box else appearance(bgr, None, None)
+        lap("measure_grade")
         obj = {"id": "obj-1", "fruit_type": fruit, "confidence": round(conf, 4),
                "class_probs": {k: round(float(v), 4) for k, v in fp.items()},
                "bbox": list(box) if box else None, "segmentation_polygon": polygon_of(cnt) if box else None,
                "calibrated": calibrated, "measurement_mm": meas, "size_class": size_class,
-               "appearance": appearance(bgr, mask, cnt) if box else appearance(bgr, None, None),
+               "appearance": appear,
                "quality": {"grade": qgrade, "confidence": round(float(gp[qgrade]), 4),
                            "probs": {k: round(float(v), 4) for k, v in gp.items()}},
                "grade": grade, "grade_reasons": reasons}
         result = {"id": rid, "created_at": now_iso(), "model_id": "fruit:fruit_model+grade:grade_model",
-                  "inference_ms": round((time.perf_counter() - t0) * 1000), "image_width": W, "image_height": H,
+                  "inference_ms": round((time.perf_counter() - t0) * 1000), "timings_ms": tm,
+                  "image_width": W, "image_height": H,
                   "marker": {"detected": marker is not None,
                              "type": ref["kind"] if ref is not None else (None if ref_type == "none" else ref_type),
                              "size_mm": scfg["marker_mm"] if (ref["kind"] if ref else ref_type) == "aruco"
@@ -398,10 +393,6 @@ def build_router(grader, cfg):
             profile = json.loads(grading_profile) if grading_profile else {}
         except json.JSONDecodeError:
             raise HTTPException(400, "grading_profile không phải JSON hợp lệ.")
-        try:
-            check_profile(profile)
-        except ValueError as e:
-            raise HTTPException(400, str(e))
         if marker_size_mm is not None and not (0 <= marker_size_mm <= 1000):
             raise HTTPException(400, "Kích thước marker không hợp lệ.")
         if reference_type is not None and reference_type not in REF_TYPES:
@@ -419,7 +410,7 @@ def build_router(grader, cfg):
     @r.post("/history")
     def history_save(body: dict):
         try:
-            return hist.save(str(body.get("analysis_id", "")))
+            return hist.save(body.get("analysis_id", ""))
         except KeyError as e:
             raise HTTPException(404, str(e.args[0]))
 

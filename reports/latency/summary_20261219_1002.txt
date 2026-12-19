@@ -1,0 +1,9 @@
+ĐO THỜI GIAN XỬ LÝ – FruitGrade AI
+Thời điểm     : 19/12/2026 10:02
+Máy           : 12th Gen Intel(R) Core(TM) i7-1255U | 12 luồng | Windows 10 | không dùng GPU
+Ảnh           : 50 ảnh từ ..\Fruit_Dataset_Anh_That (trung vị 0.2 MP), vật chuẩn = card
+Toàn trình    : TB 639 ms | trung vị 718 ms | p95 1163 ms | lớn nhất 1928 ms
+Phía server   : TB 625 ms | trung vị 698 ms | p95 1157 ms
+Vượt 2 giây   : 0/50 ảnh
+Từng bước (TB): decode 15 ms | reference 58 ms | segment 450 ms | classify 93 ms | measure_grade 10 ms
+Kết luận      : ĐẠT tiêu chí ≤ 2 giây/ảnh (xét theo p95)
