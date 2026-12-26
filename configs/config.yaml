@@ -44,10 +44,10 @@ size:
     mango: length
   # [ngưỡng Nhỏ < a ; a <= Vừa < b ; Lớn >= b] (mm) - GIÁ TRỊ TẠM, cập nhật sau khi đo thực tế (eval_size.py --fit)
   thresholds_mm:
-    apple: [65, 75]
-    tomato: [55, 70]
-    banana: [150, 190]
-    mango: [110, 135]
+    apple: [60, 80]        # CXS 299-2010 (Codex): toi thieu 60 mm; moc 80 mm
+    tomato: [57, 67]       # TCVN 9765:2013 (CXS 293): ma co 6/7/8
+    banana: [141, 181]     # TCVN 1872:2019: ma co 5 / 3-4 / 1-2 (do doc mat cong ngoai)
+    mango: [106, 131]      # TCVN 9766:2013: 350 g / 550 g quy doi qua hoi quy m=0.0173*L^2.13 (Alphonso, n=71); 131 la ngoai suy
   # hệ số hiệu chỉnh tuyến tính: giá_trị = a * đo_thô + b (tạo bởi eval_size.py --fit)
   correction: {}
 
