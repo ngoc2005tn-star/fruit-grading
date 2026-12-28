@@ -1,0 +1,24 @@
+{
+  "task": "fruit",
+  "model": "efficientnet_b0",
+  "aug": "D",
+  "image_size": 224,
+  "seed": 1,
+  "lr_finetune": 0.0001,
+  "n_classes": 4,
+  "classes": [
+    "apple",
+    "banana",
+    "mango",
+    "tomato"
+  ],
+  "params": 4012672,
+  "file_mb": 15.57,
+  "epochs_run": 16,
+  "best_val_f1": 0.9837774819412826,
+  "test_acc": 0.9846625766871165,
+  "test_macro_f1": 0.9845496260160718,
+  "test_acc_tta": 0.99079754601227,
+  "test_macro_f1_tta": 0.9907006812543482,
+  "cpu_latency_ms": 38.0
+}

@@ -1,0 +1,24 @@
+{
+  "task": "fruit",
+  "model": "mobilenet_v3_large",
+  "aug": "D",
+  "image_size": 224,
+  "seed": 1,
+  "lr_finetune": 0.0001,
+  "n_classes": 4,
+  "classes": [
+    "apple",
+    "banana",
+    "mango",
+    "tomato"
+  ],
+  "params": 4207156,
+  "file_mb": 16.23,
+  "epochs_run": 10,
+  "best_val_f1": 1.0,
+  "test_acc": 0.99079754601227,
+  "test_macro_f1": 0.9902627794873731,
+  "test_acc_tta": 0.9969325153374233,
+  "test_macro_f1_tta": 0.9965510679796394,
+  "cpu_latency_ms": 21.8
+}

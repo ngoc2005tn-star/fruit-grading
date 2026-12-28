@@ -1,0 +1,24 @@
+{
+  "task": "fruit",
+  "model": "resnet50",
+  "aug": "D",
+  "image_size": 224,
+  "seed": 2,
+  "lr_finetune": 0.0001,
+  "n_classes": 4,
+  "classes": [
+    "apple",
+    "banana",
+    "mango",
+    "tomato"
+  ],
+  "params": 23516228,
+  "file_mb": 89.99,
+  "epochs_run": 15,
+  "best_val_f1": 1.0,
+  "test_acc": 1.0,
+  "test_macro_f1": 1.0,
+  "test_acc_tta": 1.0,
+  "test_macro_f1_tta": 1.0,
+  "cpu_latency_ms": 70.9
+}

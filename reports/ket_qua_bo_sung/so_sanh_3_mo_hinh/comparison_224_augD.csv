@@ -1,0 +1,7 @@
+task,model,n_seed,accuracy,accuracy_std,macro_f1,macro_f1_std,params_M,file_MB,cpu_ms
+fruit,ResNet-50,3,1.0,0.0,1.0,0.0,23.5162,89.99,72.0
+fruit,MobileNetV3-Large,3,0.9908,0.0031,0.9902,0.0033,4.2072,16.23,23.0667
+fruit,EfficientNet-B0,3,0.9877,0.0031,0.9874,0.0027,4.0127,15.57,34.4667
+grade,ResNet-50,3,0.8967,0.0094,0.9082,0.0074,23.5142,89.99,72.7
+grade,MobileNetV3-Large,3,0.8957,0.0081,0.9077,0.0075,4.2059,16.23,23.9333
+grade,EfficientNet-B0,3,0.865,0.024,0.876,0.0234,4.0114,15.57,33.5333

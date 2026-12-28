@@ -1,0 +1,24 @@
+{
+  "task": "grade",
+  "model": "mobilenet_v3_large",
+  "aug": "D",
+  "image_size": 320,
+  "seed": 2,
+  "n_extra": 0,
+  "lr_finetune": 0.0001,
+  "n_classes": 3,
+  "classes": [
+    "grade1",
+    "grade2",
+    "grade3"
+  ],
+  "params": 4205875,
+  "file_mb": 16.23,
+  "epochs_run": 22,
+  "best_val_f1": 0.8895383510851098,
+  "test_acc": 0.911042944785276,
+  "test_macro_f1": 0.9221956084340985,
+  "test_acc_tta": 0.8987730061349694,
+  "test_macro_f1_tta": 0.9096144522439343,
+  "cpu_latency_ms": 37.8
+}

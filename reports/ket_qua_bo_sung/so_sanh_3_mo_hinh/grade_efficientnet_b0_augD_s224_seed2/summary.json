@@ -1,0 +1,23 @@
+{
+  "task": "grade",
+  "model": "efficientnet_b0",
+  "aug": "D",
+  "image_size": 224,
+  "seed": 2,
+  "lr_finetune": 0.0001,
+  "n_classes": 3,
+  "classes": [
+    "grade1",
+    "grade2",
+    "grade3"
+  ],
+  "params": 4011391,
+  "file_mb": 15.57,
+  "epochs_run": 21,
+  "best_val_f1": 0.8533943681509225,
+  "test_acc": 0.8496932515337423,
+  "test_macro_f1": 0.8618019554080935,
+  "test_acc_tta": 0.8619631901840491,
+  "test_macro_f1_tta": 0.8709967996789701,
+  "cpu_latency_ms": 37.2
+}

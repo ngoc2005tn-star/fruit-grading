@@ -1,0 +1,10 @@
+              precision    recall  f1-score   support
+
+       apple     1.0000    1.0000    1.0000        72
+      banana     1.0000    1.0000    1.0000        90
+       mango     1.0000    1.0000    1.0000        91
+      tomato     1.0000    1.0000    1.0000        73
+
+    accuracy                         1.0000       326
+   macro avg     1.0000    1.0000    1.0000       326
+weighted avg     1.0000    1.0000    1.0000       326

@@ -1,0 +1,7 @@
+task,model,aug,image_size,lr_finetune,n_seeds,f1_mean,f1_std,f1_tta_mean,f1_tta_std,acc_mean
+fruit,resnet50,D,224,0.0001,3,1.0,0.0,1.0,0.0,1.0
+fruit,mobilenet_v3_large,D,224,0.0001,3,0.9902,0.0033,0.9966,0.0,0.9908
+fruit,efficientnet_b0,D,224,0.0001,3,0.9874,0.0027,0.9928,0.0018,0.9877
+grade,resnet50,D,224,0.0001,3,0.9082,0.0074,0.9144,0.0116,0.8967
+grade,mobilenet_v3_large,D,224,0.0001,3,0.9077,0.0075,0.9112,0.0034,0.8957
+grade,efficientnet_b0,D,224,0.0001,3,0.876,0.0234,0.8861,0.0171,0.865
