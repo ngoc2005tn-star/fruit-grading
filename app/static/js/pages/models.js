@@ -5,7 +5,7 @@ import { emptyState, errorState, loadingState, alertBox } from "../components/ui
 import { lineChart, legend } from "../components/charts.js";
 
 const CLS_VI = { ...FRUIT_VI, ...QUALITY_VI };
-const AUG_VI = { A: "A · cơ bản", B: "B · + hình học", C: "C · + mô phỏng ảnh điện thoại", D: "D · C + MixUp" };
+const AUG_VI = { A: "A · cơ bản", B: "B · + hình học", C: "C · + mô phỏng ảnh điện thoại", D: "D · C + MixUp", E: "E · thay nền" };
 const ARCH = { mobilenet_v3_large: "MobileNetV3-Large", mobilenet_v3_small: "MobileNetV3-Small", efficientnet_b0: "EfficientNet-B0", resnet50: "ResNet-50", simple_cnn: "CNN tự xây (baseline)" };
 const arch = (a) => ARCH[a] || a || "—";
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -42,6 +42,15 @@ export default async function models(view, ctx) {
     <div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Lớp</th><th class="r">Precision</th><th class="r">Recall</th><th class="r">F1-score</th><th class="r">Số mẫu</th></tr></thead>
     <tbody>${m.metrics.per_class.map((r) => `<tr><td>${esc(CLS_VI[r.class] || r.class)}</td><td class="r num">${num(r.precision, 3)}</td><td class="r num">${num(r.recall, 3)}</td><td class="r num"><b>${num(r.f1, 3)}</b></td><td class="r num">${r.support}</td></tr>`).join("")}</tbody></table></div></div>`;
 
+  // đánh giá chéo 5 phần, ảnh chụp liền nhau (<= 30 giây) luôn cùng một tập – số liệu mục 3.5 của báo cáo
+  const CUM = [
+    { bt: "Loại quả", th: "E · 224 px, 1 seed", acc: "95,6%", f1: "0,947", tc: "Acc ≥ 90%, F1 ≥ 0,88", dat: true },
+    { bt: "Chất lượng (3 cấp)", th: "D · 320 px, 3 seed", acc: "78,2%", f1: "0,793", tc: "Acc ≥ 85%, F1 ≥ 0,80", dat: false },
+  ];
+  const cumHtml = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Bài toán</th><th>Cấu hình</th><th class="r">Accuracy</th><th class="r">Macro F1</th><th>Tiêu chí</th><th>Đánh giá</th></tr></thead><tbody>
+    ${CUM.map((r) => `<tr><td>${r.bt}</td><td>${r.th}</td><td class="r num"><b>${r.acc}</b></td><td class="r num"><b>${r.f1}</b></td><td>${r.tc}</td><td>${r.dat ? '<span class="pill ok">Đạt</span>' : "<b>Chưa đạt</b>"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="small muted" style="margin:10px 0 0">Các chỉ số trên tập test ở trang này dùng cách chia ngẫu nhiên từng ảnh. Vì một quả thường có nhiều ảnh, cách chia đó cho kết quả cao hơn thực tế; bảng này là ước lượng thận trọng hơn cho quả mới.</p>`;
+
   // bảng so sánh: gộp các seed của cùng cấu hình -> trung bình ± độ lệch chuẩn
   const groups = {};
   (d.comparison || []).forEach((r) => { const k = [r.task, r.model, r.aug || "A", r.image_size || 224].join("|"); (groups[k] ||= []).push(r); });
@@ -65,7 +74,8 @@ export default async function models(view, ctx) {
 
   body.innerHTML = `<div class="grid">
     ${d.models.map(card).join("")}
-    <div class="card s12"><div class="card-h"><h3>Dữ liệu huấn luyện</h3><span class="sub">AFruitDB – 4 loại quả × 3 cấp, chia 70/15/15 theo loại × cấp, đã loại ảnh trùng</span></div><div class="card-b">${splitHtml}</div></div>
+    <div class="card s12"><div class="card-h"><h3>Kết quả khi chia theo cụm ảnh</h3><span class="sub">đánh giá chéo 5 phần · dùng để đối chiếu tiêu chí của đề tài</span></div><div class="card-b">${cumHtml}</div></div>
+    <div class="card s12"><div class="card-h"><h3>Dữ liệu huấn luyện</h3><span class="sub">Bangladeshi Fruit Grade classification – 4 loại quả × 3 cấp, chia ngẫu nhiên 70/15/15 theo loại × cấp, đã loại ảnh trùng</span></div><div class="card-b">${splitHtml}</div></div>
     ${d.models.map(perClass).join("")}
     ${d.models.filter((m) => m.metrics?.history?.length).map((m, i) => `<div class="card s6"><div class="card-h"><h3>Loss theo epoch</h3><span class="sub">${esc(m.task)}</span></div>
       <div class="card-b"><div id="loss${i}"></div>${legend([{ label: "Train loss", color: "var(--info)" }, { label: "Validation loss", color: "var(--gc)" }])}</div></div>`).join("")}
